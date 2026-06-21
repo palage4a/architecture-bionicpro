@@ -1,44 +1,75 @@
 import React, { useState } from 'react';
-import { useKeycloak } from '@react-keycloak/web';
+import { useAuth } from '../context/AuthContext';
 
 const ReportPage: React.FC = () => {
-  const { keycloak, initialized } = useKeycloak();
-  const [loading, setLoading] = useState(false);
+  const { authenticated, username, login, loading } = useAuth();
+  const [downloadLoading, setDownloadLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
 
   const downloadReport = async () => {
-    if (!keycloak?.token) {
+    if (!username) {
       setError('Not authenticated');
       return;
     }
-
     try {
-      setLoading(true);
+      setDownloadLoading(true);
       setError(null);
+      setSuccess(false);
 
-      const response = await fetch(`${process.env.REACT_APP_API_URL}/reports`, {
-        headers: {
-          'Authorization': `Bearer ${keycloak.token}`
-        }
-      });
+      const url = `/api/reports?user_id=${encodeURIComponent(username)}`;
 
-      
+      const response = await fetch(url, { credentials: 'include' });
+
+      if (response.status === 401) {
+        setError('Session expired. Please log in again.');
+        login();
+        return;
+      }
+      if (response.status === 403) {
+        setError('Access denied. You can only download your own reports.');
+        return;
+      }
+      if (response.status === 404) {
+        setError('Report not ready yet. Data is updated daily at 02:00 AM.');
+        return;
+      }
+      if (!response.ok) {
+        const errData = await response.json().catch(() => null);
+        setError(errData?.detail || `Server error: ${response.status}`);
+        return;
+      }
+
+      const reportData = await response.json();
+      const today = new Date().toISOString().split('T')[0];
+      const fileName = `bionicpro-report-${username}-${today}.json`;
+
+      const blob = new Blob([JSON.stringify(reportData, null, 2)], { type: 'application/json' });
+      const urlBlob = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = urlBlob;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(urlBlob);
+      setSuccess(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(err instanceof Error ? err.message : 'Download failed');
     } finally {
-      setLoading(false);
+      setDownloadLoading(false);
     }
   };
 
-  if (!initialized) {
-    return <div>Loading...</div>;
+  if (loading) {
+    return <div className="flex items-center justify-center min-h-screen bg-gray-100">Loading...</div>;
   }
 
-  if (!keycloak.authenticated) {
+  if (!authenticated) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-gray-100">
         <button
-          onClick={() => keycloak.login()}
+          onClick={login}
           className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
         >
           Login
@@ -51,19 +82,25 @@ const ReportPage: React.FC = () => {
     <div className="flex flex-col items-center justify-center min-h-screen bg-gray-100">
       <div className="p-8 bg-white rounded-lg shadow-md">
         <h1 className="text-2xl font-bold mb-6">Usage Reports</h1>
-        
+        <p className="mb-4 text-gray-600">Welcome, {username}!</p>
+
         <button
           onClick={downloadReport}
-          disabled={loading}
+          disabled={downloadLoading}
           className={`px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 ${
-            loading ? 'opacity-50 cursor-not-allowed' : ''
+            downloadLoading ? 'opacity-50 cursor-not-allowed' : ''
           }`}
         >
-          {loading ? 'Generating Report...' : 'Download Report'}
+          {downloadLoading ? 'Generating Report...' : 'Download Report'}
         </button>
 
+        {success && (
+          <div className="mt-4 p-3 bg-green-100 text-green-700 rounded">
+            Report downloaded successfully!
+          </div>
+        )}
         {error && (
-          <div className="mt-4 p-4 bg-red-100 text-red-700 rounded">
+          <div className="mt-4 p-3 bg-red-100 text-red-700 rounded">
             {error}
           </div>
         )}

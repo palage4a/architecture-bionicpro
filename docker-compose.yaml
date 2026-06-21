@@ -11,6 +11,9 @@ services:
       - ./postgres-keycloak-data:/var/lib/postgresql/data
     ports:
       - "5433:5432"
+    networks:
+      - app-network
+
   keycloak:
     image: quay.io/keycloak/keycloak:21.1
     environment:
@@ -29,6 +32,27 @@ services:
       - "8080:8080"
     depends_on:
       - keycloak_db
+    networks:
+      - app-network
+
+  bff:
+    build:
+      context: ./bff
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      KEYCLOAK_URL: http://172.24.0.1:8080
+      KEYCLOAK_REALM: reports-realm
+      KEYCLOAK_CLIENT_ID: reports-frontend
+      FRONTEND_URL: http://localhost:3000
+      BFF_URL: http://localhost:4000
+      SESSION_SECRET: bionicpro-bff-secret-dev
+    depends_on:
+      - keycloak
+    networks:
+      - app-network
+
   frontend:
     build:
       context: ./frontend
@@ -37,6 +61,9 @@ services:
       - "3000:3000"
     environment:
       REACT_APP_API_URL: http://localhost:8000
-      REACT_APP_KEYCLOAK_URL: http://localhost:8080
-      REACT_APP_KEYCLOAK_REALM: reports-realm
-      REACT_APP_KEYCLOAK_CLIENT_ID: reports-frontend
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge
